@@ -1,6 +1,6 @@
-> **This is my own fork of [Gritty](https://github.com/sdotz/gritty) (GR II TTY).** It fixes the **frame-line misalignment**: frame lines (3:2 / XPan) now align to the top of the screen, and the frame mask covers the full screen. It also adds a 4:3 frame and adjustable frame mask opacity.
+> **This is my own fork of [Gritty](https://github.com/robbcocco/gritty) (GR II TTY).** It fixes the **frame-line misalignment**: frame lines (3:2 / XPan) now align to the top of the screen, and the frame mask covers the full screen. It also adds a 4:3 frame and adjustable frame mask opacity.
 >
-> Upstream: [sdotz/gritty](https://github.com/sdotz/gritty)
+> Upstream: [robbcocco/gritty](https://github.com/robbcocco/gritty)
 
 ---
 
