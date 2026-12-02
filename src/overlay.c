@@ -9,8 +9,8 @@
  * menus and playback, where stock turns the plane off. Pixels are only ever
  * overwritten, so stamping is idempotent.
  *
- * Frame lines: a translucent mask outside the chosen frame plus a white line,
- * inside the live-view image area of the current aspect ratio.
+ * Frame lines: a translucent mask over the whole screen outside the chosen frame plus a white
+ * line where the frame cuts into the live-view image area of the current aspect ratio.
  * Zebras: cells of 4x4 pixels whose luma (sampled every 4th row) reaches the
  * threshold get animated stripes; cold cells are restored from the stock
  * canvas and the frame overlay. */
@@ -38,26 +38,35 @@
 #define CV_PITCH   720
 #define C_CLEAR    0x0000u      /* RGBA4444: R<<12 | G<<8 | B<<4 | A */
 #define C_LINE     0xFFFCu      /* white, A 12 */
-#define C_MASK     0x000Au      /* black, A 10 */
+#define C_MASK_A   0x0000u      /* mask: black, alpha in the low nibble (MASK_ALPHA) */
 #define C_NONE     0x10000u     /* frame_px: no overlay pixel here */
 #define FLIP_SETTLE_MS 40       /* stock's canvas -> front copy is asynchronous */
 #define ZEBRA_POLLS 5           /* one zebra pass per 100 ms */
 
 static const uint8_t ZEBRA_Y[4] = { 0, 235, 245, 252 };   /* LV luma thresholds (felt right on hardware) */
 static const uint8_t FRAME_RATIO[FRAME_COUNT][2] = {       /* width : height */
-    { 0, 0 }, { 65, 24 }, { 139, 112 }, { 5, 4 }, { 1, 1 }, { 16, 9 } };   /* 6x7: 69.5 x 56 mm gate */
+    { 0, 0 }, { 65, 24 }, { 139, 112 }, { 5, 4 }, { 1, 1 }, { 16, 9 }, { 4, 3 } };   /* 6x7: 69.5 x 56 mm gate */
 
-static int g_frame, g_zebra, g_changed, g_drawn, g_test;
+static const uint8_t MASK_ALPHA[3] = { 8, 11, 15 };       /* RGBA4444 alpha for 50 / 75 / 100 % */
+
+static int g_frame, g_zebra, g_changed, g_drawn, g_test, g_opacity = 1;
 static uint8_t g_last = 0xFF;                              /* G[1] we stamped, 0xFF = none */
 static int g_zpoll, g_phase;
 static uint8_t g_zcell[H / 4][W / 4];                      /* 1 = stripes shown in that 4x4 cell */
 
 typedef struct { int x, y, w, h; } rect_t;
-static rect_t g_area, g_box;                               /* image area, frame inside it */
+static rect_t g_area, g_box;                               /* on-screen image area, frame inside it */
+static rect_t g_zarea;                                     /* LV buffer area that zebras sample */
 
 void overlay_set_frame(int frame) {
     if (frame < 0 || frame >= FRAME_COUNT || frame == g_frame) return;
     g_frame = frame;
+    g_changed = 1;
+}
+
+void overlay_set_frame_opacity(int level) {
+    if (level < 0 || level > 2 || level == g_opacity) return;
+    g_opacity = level;
     g_changed = 1;
 }
 
@@ -78,11 +87,14 @@ static volatile uint16_t *front(void) {
 }
 
 static void geometry(void) {
+    /* On screen the image is top-aligned and the rest is the black bar the stock info sits in
+     * (seen on a GR II: 3:2 ends at y 426, then the bar). Zebras keep the rectangle they were
+     * written for, the one the LV buffer was probed with (centred: 3:2 y 28-451, 16:9 y 60-419). */
     switch (GR2_LV_ASPECT) {
-    case 0:  g_area = (rect_t){ 0, 60, 640, 360 }; break;
-    case 2:  g_area = (rect_t){ 0, 28, 640, 424 }; break;
-    case 3:  g_area = (rect_t){ 80, 0, 480, 480 }; break;
-    default: g_area = (rect_t){ 0, 0, 640, 480 }; break;
+    case 0:  g_area = (rect_t){ 0, 0, 640, 360 }; g_zarea = (rect_t){ 0, 60, 640, 360 }; break;
+    case 2:  g_area = (rect_t){ 0, 0, 640, 426 }; g_zarea = (rect_t){ 0, 28, 640, 424 }; break;
+    case 3:  g_area = g_zarea = (rect_t){ 80, 0, 480, 480 }; break;
+    default: g_area = g_zarea = (rect_t){ 0, 0, 640, 480 }; break;
     }
     g_box = g_area;
     if (!g_frame) return;
@@ -96,15 +108,20 @@ static void geometry(void) {
     }
 }
 
+static uint16_t mask_px(void) {
+    return (uint16_t)(C_MASK_A | MASK_ALPHA[g_opacity]);
+}
+
 static int inside(const rect_t *r, int x, int y) {
     return x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h;
 }
 
-/* Frame overlay at one pixel: mask outside the frame, 2-px line on the edges
- * where the frame cuts into the image (same pixels as stamp_frame). */
+/* Frame overlay at one pixel: mask outside the frame (over the whole screen, not only the
+ * assumed image area: live view shows behind the stock info strips as well), 2-px line on the
+ * edges where the frame cuts into the image (same pixels as stamp_frame). */
 static uint32_t frame_px(int x, int y) {
-    if (!g_frame || !inside(&g_area, x, y)) return C_NONE;
-    if (!inside(&g_box, x, y)) return C_MASK;
+    if (!g_frame) return C_NONE;
+    if (!inside(&g_box, x, y)) return mask_px();
     int lx = g_box.w < g_area.w && (x < g_box.x + 2 || x >= g_box.x + g_box.w - 2);
     int ly = g_box.h < g_area.h && (y < g_box.y + 2 || y >= g_box.y + g_box.h - 2);
     return lx || ly ? C_LINE : C_NONE;
@@ -118,10 +135,11 @@ static void fill(volatile uint16_t *b, int x, int y, int w, int h, uint16_t c) {
 static void stamp_frame(volatile uint16_t *b) {
     if (!g_frame) return;
     const rect_t a = g_area, f = g_box;
-    fill(b, a.x, a.y, a.w, f.y - a.y, C_MASK);                              /* above */
-    fill(b, a.x, f.y + f.h, a.w, a.y + a.h - f.y - f.h, C_MASK);            /* below */
-    fill(b, a.x, f.y, f.x - a.x, f.h, C_MASK);                              /* left */
-    fill(b, f.x + f.w, f.y, a.x + a.w - f.x - f.w, f.h, C_MASK);            /* right */
+    const uint16_t C_MASK = mask_px();
+    fill(b, 0, 0, W, f.y, C_MASK);                                          /* above */
+    fill(b, 0, f.y + f.h, W, H - f.y - f.h, C_MASK);                        /* below */
+    fill(b, 0, f.y, f.x, f.h, C_MASK);                                      /* left */
+    fill(b, f.x + f.w, f.y, W - f.x - f.w, f.h, C_MASK);                    /* right */
     if (f.h < a.h) {                                                        /* lines only where the frame cuts */
         fill(b, f.x, f.y, f.w, 2, C_LINE);
         fill(b, f.x, f.y + f.h - 2, f.w, 2, C_LINE);
@@ -140,7 +158,7 @@ static void zebra_pass(volatile uint16_t *fb) {
     const volatile uint16_t *cv = (const volatile uint16_t *)GR2_UNCACHED(cv_addr);
     const volatile uint32_t *Y = (const volatile uint32_t *)GR2_UNCACHED(GR2_LV_DISP_ADDR);
     uint32_t thr = ZEBRA_Y[g_zebra];
-    int r0 = g_area.y >> 2, r1 = (g_area.y + g_area.h) >> 2, c0 = g_area.x >> 2, c1 = (g_area.x + g_area.w) >> 2;
+    int r0 = g_zarea.y >> 2, r1 = (g_zarea.y + g_zarea.h) >> 2, c0 = g_zarea.x >> 2, c1 = (g_zarea.x + g_zarea.w) >> 2;
     g_phase = (g_phase + 2) & 7;
     for (int r = r0; r < r1; r++) {
         const volatile uint32_t *row = Y + r * 4 * (W / 4);
@@ -227,6 +245,9 @@ void overlay_log_state(void) {
     cfw_log_hex2("ovl: layer 3 on, RGB canvas", (uint32_t)FN_LAYER_ON(0, 3), RGB_CANVAS);
     cfw_log_hex2("ovl: screen, REC state", SCREEN_CUR, REC_STATE);
     cfw_log_hex2("ovl: LV buffer, aspect", GR2_LV_DISP_ADDR, GR2_LV_ASPECT);
+    geometry();
+    cfw_log_hex2("ovl: image area y, h (top-aligned: y 0)", (uint32_t)g_area.y, (uint32_t)g_area.h);
+    cfw_log_hex2("ovl: frame box y, h", (uint32_t)g_box.y, (uint32_t)g_box.h);
 }
 
 /* Toggle: draw the pattern, or remove it (the shown buffer keeps it otherwise

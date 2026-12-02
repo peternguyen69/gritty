@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.0
+
+- TTY Menu, VIEW: *Frame lines* gets a 4:3 frame (last entry, so saved settings keep their meaning).
+- Fix: the frame lines assumed the live-view image is centred on screen; on a GR II it is top-aligned (3:2 fills
+  y 0-425, 16:9 y 0-359, the black bar below). Frames now sit in the real image, so XPan is a true 65:24 crop
+  centred on the picture. Zebras keep their previous rectangle.
+- Fix: the frame-line mask now covers the whole screen outside the frame; live view showing behind the
+  stock info strips (y < 28) was left bright (visible with XPan on the GR II).
+- TTY Menu, VIEW: *Frame mask opacity* 50 % / 75 % / 100 % (default 75 %, the old mask was about 67 %): how dark live
+  view is outside the frame lines. The outline is unchanged.
+
 ## v1.2.0
 
 - TTY Menu, FOCUS: *AF assist light* STOCK / WITH FLASH. With the camera's AF Auxiliary Light on, WITH FLASH

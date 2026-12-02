@@ -146,7 +146,7 @@ _Static_assert(sizeof(gr2_find_t) == 0x230, "gr2_find_t layout");
 #define GR2_POOL_LIMIT       0xBFDC0000u
 #define GR2_LV_DISP_ADDR     (*(volatile uint32_t *)0xA0155BE8u)   /* shown LV frame: planar YUV 4:2:2 */
 #define GR2_LV_DISP_MODE     (*(volatile uint8_t *)0xA0155B44u)    /* 1 = LCD 640x480 */
-#define GR2_LV_ASPECT        (*(volatile uint8_t *)0xA0155B48u)    /* 0 16:9 (LV y 60-419), 2 3:2 (y 28-451), 3 1:1, else 4:3 */
+#define GR2_LV_ASPECT        (*(volatile uint8_t *)0xA0155B48u)    /* 0 16:9, 2 3:2, 3 1:1, else 4:3 (on screen the image is top-aligned; LV buffer probed 16:9 y 60-419, 3:2 y 28-451) */
 #define GR2_UNCACHED(a)      ((((uint32_t)(a)) & 0x1FFFFFFFu) | 0x20000000u)
 /* Boot state (findings 26 §5, 32). JobSystem_Boot sets Ctrl()+0x54+4*step = 1 after each boot
  * step; step 13 only queues Startup.ttl. MODE_PROPS_FINAL is set once, at the end of the block

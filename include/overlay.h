@@ -5,9 +5,10 @@
 /* Persistent graphics over live view in the camera's RGBA4444 "full" plane
  * (display layer 2), next to the stock shooting UI (src/overlay.c, finding 23,
  * Tier A: TTY stamps into the buffer stock currently shows). TTY task only. */
-enum { FRAME_OFF, FRAME_XPAN, FRAME_6X7, FRAME_4X5, FRAME_1X1, FRAME_16X9, FRAME_COUNT };
+enum { FRAME_OFF, FRAME_XPAN, FRAME_6X7, FRAME_4X5, FRAME_1X1, FRAME_16X9, FRAME_4X3, FRAME_COUNT };   /* new ones go last: saved configs keep their index */
 
 void overlay_set_frame(int frame);        /* FRAME_* */
+void overlay_set_frame_opacity(int level); /* 0..2 = mask 50 / 75 / 100 % (default 1) */
 void overlay_set_zebra(int level);        /* 0 off, 1..3 luma thresholds (ZEBRA_Y in overlay.c) */
 void overlay_poll(void);                  /* TTY task, every 20 ms */
 

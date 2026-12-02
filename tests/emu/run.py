@@ -757,26 +757,35 @@ def sc_view(ctx):
     check = ctx.check
     s = Session(ctx)
     m = s.m
-    MASK_C, LINE_C = 0x000A, 0xFFFC
+    MASK_C, LINE_C = 0x000B, 0xFFFC       # default opacity 75 %: alpha 11
     buf = lambda i: np.frombuffer(m.rd(machine.FULL_BUFS[i], 640 * 480 * 2), '>u2').reshape(480, 640)
-    # 3:2 image area y 28-451; XPan 65:24 -> 236 rows at y 122-357.
+    # 3:2 image area on screen: top-aligned, y 0-425 (the black bar below it; hardware photo 2026-12-01);
+    # XPan 65:24 -> 236 rows at y 95-330; the mask covers the whole screen (y 0-94, 331-479).
     def xpan_ok(b):
-        return ((b[28:122] == MASK_C).all() and (b[358:452] == MASK_C).all() and
-                (b[122:124] == LINE_C).all() and (b[356:358] == LINE_C).all() and
-                (b[124:356] == 0).all() and (b[:28] == 0).all() and (b[452:] == 0).all())
+        return ((b[:95] == MASK_C).all() and (b[331:] == MASK_C).all() and
+                (b[95:97] == LINE_C).all() and (b[329:331] == LINE_C).all() and
+                (b[97:329] == 0).all())
     s.request(MENU_SETTINGS)
     s.keys(KEY_RIGHT, KEY_RIGHT, KEY_DOWN, KEY_RIGHT)
     check(s.setting(5) == 'XPan 65:24', f'frames row: {s.setting(5)!r}')
     s.keys(KEY_EFFECT)
     check(not s.is_open(), 'menu still open')
     m.call('overlay_poll')
-    check(xpan_ok(buf(0)), 'XPan frame not stamped into BITMAPS[2] (mask y 28-121/358-451, lines 122-123/356-357)')
+    check(xpan_ok(buf(0)), 'XPan frame not stamped into BITMAPS[2] (mask y 0-94/331-479, lines 95-96/329-330)')
     s.render('view_xpan')
     # Stock flip: it copies its canvas over BITMAPS[3] and shows it; TTY stamps again.
     m.wr(machine.FULL_BUFS[1], b'\0' * (640 * 480 * 2))
     m.wr(machine.A_GSTATE + 1, b'\x03')
     m.call('overlay_poll')
     check(xpan_ok(buf(1)), 'frame not restamped after the stock flip')
+    # Mask opacity 100 % / 50 % (alpha 15 / 8); the outline keeps its alpha; back to the default afterwards.
+    for lvl, alpha in ((2, 0x000F), (0, 0x0008), (1, MASK_C)):
+        m.call('overlay_set_frame_opacity', lvl)
+        m.call('overlay_poll')
+        b = buf(1)
+        check((b[:95] == alpha).all() and (b[331:] == alpha).all() and (b[95:97] == LINE_C).all() and
+              (b[97:329] == 0).all(), f'mask opacity level {lvl}: expected alpha {alpha:#06x}')
+    m.w32(machine.A_REC_RGB_REDRAW, 0)
     # Zebras at Y >= 252: the LV ramp reaches 252 from x 632 (cells 158, 159).
     m.call('overlay_set_zebra', 3)
     m.call('overlay_poll')
@@ -795,7 +804,7 @@ def sc_view(ctx):
         m.call('overlay_poll')
     b = buf(1)
     check((b[160, 632:640] == 0x0008).all(), 'cold cell not restored from the stock canvas (grid row y 160)')
-    check((b[100, 632:640] == MASK_C).all() and (b[200, 632:640] == 0).all(), 'cold cell lost the frame overlay')
+    check((b[50, 632:640] == MASK_C).all() and (b[200, 632:640] == 0).all(), 'cold cell lost the frame overlay')
     # Everything off: the shown buffer is cleared and stock asked to rebuild its own pixels.
     m.w32(machine.A_REC_RGB_REDRAW, 0)
     m.call('overlay_set_frame', 0)
@@ -810,7 +819,7 @@ def sc_view(ctx):
     m.layers_on[2] = 1
     m.call('overlay_poll')
     b = buf(1)
-    check((b[28:452, 108:110] == LINE_C).all() and (b[28:452, :108] == MASK_C).all(), '1:1 frame (x 108-531)')
+    check((b[:426, 107:109] == LINE_C).all() and (b[:, :107] == MASK_C).all(), '1:1 frame (x 107-532, y 0-425)')
     rc = m.call('overlay_test_pattern')
     check(rc == 1 and buf(1)[40, 40] == 0xF00F and buf(1)[40, 160] == 0xF008, 'test pattern')
     # second press removes it (hardware 2026-11-01: it otherwise stayed until a reboot); the frame comes back
@@ -818,10 +827,17 @@ def sc_view(ctx):
     check(m.call('overlay_test_pattern') == 0 and buf(1)[40, 40] == 0 and m.u32(machine.A_REC_RGB_REDRAW) == 1,
           'test pattern not removed')
     m.call('overlay_poll')
-    check((buf(1)[28:452, 108:110] == LINE_C).all(), '1:1 frame not restamped after removing the pattern')
+    check((buf(1)[:426, 107:109] == LINE_C).all(), '1:1 frame not restamped after removing the pattern')
+    # 4:3 on the 3:2 image: 568 x 426 at x 36-603 (pillars either side, the bar below stays masked).
+    m.call('overlay_set_frame', 6)
+    m.call('overlay_poll')
+    b = buf(1)
+    check((b[:426, 36:38] == LINE_C).all() and (b[:426, 602:604] == LINE_C).all() and (b[:, :36] == MASK_C).all() and
+          (b[:, 604:] == MASK_C).all() and (b[426:] == MASK_C).all() and (b[:426, 38:602] == 0).all(),
+          '4:3 frame (x 36-603, y 0-425)')
     if ctx.variant == 'debug':
         m.call('overlay_log_state')
-        check(sum('ovl:' in l for l in m.log_lines()) == 7, 'overlay state not logged')
+        check(sum('ovl:' in l for l in m.log_lines()) == 9, 'overlay state not logged')
     finish(ctx, s)
 
 

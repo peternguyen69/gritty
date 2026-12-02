@@ -22,7 +22,7 @@
 #include "overlay.h"
 
 enum { S_TAV, S_AISOMIN, S_AISOMAX, S_AISOHOLD, S_SNAP, S_FRAMES, S_ZEBRA, S_CLARITY,
-       S_AISOTV, S_NR, S_NRW, S_NRM, S_NRS, S_TAVMIN, S_MAUTO, S_AFAUX, S_COUNT };
+       S_AISOTV, S_NR, S_NRW, S_NRM, S_NRS, S_TAVMIN, S_MAUTO, S_AFAUX, S_FRAMEOP, S_COUNT };
 enum { TAB_EXPOSURE, TAB_FOCUS, TAB_VIEW, TAB_IMAGE, TAB_COUNT };
 
 static const char *const TAB_NAME[TAB_COUNT] = { "EXPOSURE", "FOCUS", "VIEW", "IMAGE" };
@@ -43,7 +43,7 @@ static const desc_t DESC[S_COUNT] = {
     { "Auto ISO max",                "aisomax", 8,  0,  TAB_EXPOSURE },   /* STOCK, ISO 400..25600 */
     { "Auto ISO at max ISO (P, Av)", "aisohold", 2, 0,  TAB_EXPOSURE },   /* SLOWER SHUTTER, KEEP SHUTTER */
     { "Snap distances",              "snap",    2,  0,  TAB_FOCUS },      /* STOCK (1m, 1.5m), 0.7m + 1.2m */
-    { "Frame lines",                 "frames",  FRAME_COUNT, 0, TAB_VIEW },  /* OFF, XPan, 6x7, 4:5, 1:1, 16:9 */
+    { "Frame lines",                 "frames",  FRAME_COUNT, 0, TAB_VIEW },  /* OFF, XPan, 6x7, 4:5, 1:1, 16:9, 4:3 */
     { "Zebras",                      "zebra",   4,  0,  TAB_VIEW },       /* OFF, Y >= 235 / 245 / 252 */
     { "Clarity strength",            "clarity", 10, 0,  TAB_IMAGE },      /* STOCK, 1..9 */
     { "Auto-Hi slowest shutter",     "aisotv",  24, 0,  TAB_EXPOSURE },   /* STOCK, Auto, 1/2..1/250 */
@@ -54,13 +54,14 @@ static const desc_t DESC[S_COUNT] = {
     { "TAv: Auto-Hi minimum too",    "tavmin",  2,  0,  TAB_EXPOSURE },   /* OFF, ON (finding 21 R3) */
     { "Auto ISO in M",               "mauto",   2,  0,  TAB_EXPOSURE },   /* OFF, ON (R5) */
     { "AF assist light",             "afaux",   2,  0,  TAB_FOCUS },      /* STOCK, WITH FLASH */
+    { "Frame mask opacity",          "frameop", 3,  1,  TAB_VIEW },       /* 50 %, 75 %, 100 % */
 };
 
 /* Rows in display order, grouped by what they do within each tab: Auto ISO limits, then Auto-Hi, then TAv. */
 static const uint8_t ORDER[S_COUNT] = {
     S_AISOMAX, S_AISOMIN, S_AISOHOLD, S_MAUTO, S_AISOTV, S_TAV, S_TAVMIN,
     S_SNAP, S_AFAUX,
-    S_FRAMES, S_ZEBRA,
+    S_FRAMES, S_FRAMEOP, S_ZEBRA,
     S_CLARITY, S_NR, S_NRW, S_NRM, S_NRS,
 };
 
@@ -581,6 +582,7 @@ static void apply_all(void) {
     hooks_update();
     afaux_update();
     overlay_set_frame(g_val[S_FRAMES]);
+    overlay_set_frame_opacity(g_val[S_FRAMEOP]);
     overlay_set_zebra(g_val[S_ZEBRA]);
 }
 
@@ -664,8 +666,12 @@ const char *settings_value(int i) {
     case S_TAV:     return g_tav_err ? "ERR" : (v ? "ON" : "OFF");
     case S_SNAP:    return g_snap_err ? "ERR" : v ? "0.7m + 1.2m" : "STOCK";
     case S_FRAMES: {
-        static const char *const FRAME_TXT[FRAME_COUNT] = { "OFF", "XPan 65:24", "6x7", "4:5", "1:1", "16:9" };
+        static const char *const FRAME_TXT[FRAME_COUNT] = { "OFF", "XPan 65:24", "6x7", "4:5", "1:1", "16:9", "4:3" };
         return FRAME_TXT[v];
+    }
+    case S_FRAMEOP: {
+        static const char *const OP_TXT[3] = { "50 %", "75 %", "100 %" };
+        return OP_TXT[v];
     }
     case S_ZEBRA: {
         static const char *const ZEBRA_TXT[4] = { "OFF", "Y 235+", "Y 245+", "Y 252+" };
@@ -702,6 +708,7 @@ void settings_step(int i, int dir) {
     case S_TAV:     tav_update(); break;
     case S_SNAP:    snap_update(); break;
     case S_FRAMES:  overlay_set_frame(v); break;
+    case S_FRAMEOP: overlay_set_frame_opacity(v); break;
     case S_ZEBRA:   overlay_set_zebra(v); break;
     case S_CLARITY: clarity_update(); break;
     case S_AISOTV:  aisotv_update(); break;
